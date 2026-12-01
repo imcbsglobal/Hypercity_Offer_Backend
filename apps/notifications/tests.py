@@ -1,5 +1,5 @@
 from datetime import timedelta
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from django.test import TestCase, override_settings
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -11,6 +11,7 @@ from apps.notifications.models import Notification, UserNotification
 from apps.notifications.tasks import (
     activate_scheduled_offers,
     deactivate_expired_offers,
+    notification_image_url,
     send_notification_push,
 )
 from apps.offers.models import Offer
@@ -89,6 +90,19 @@ class NotificationPushTests(TestCase):
         image_url = mock_push.call_args.kwargs['image_url']
         self.assertTrue(image_url.startswith('https://api.hypercity.example/media/notifications/'))
         self.assertEqual(data['image_url'], image_url)
+
+    @override_settings(PUBLIC_BASE_URL='')
+    def test_absolute_notification_image_url_does_not_require_api_base_url(self):
+        image_url = 'https://images.example.com/notifications/sale.jpg'
+        notification = Mock(image=Mock(url=image_url))
+
+        self.assertEqual(notification_image_url(notification), image_url)
+
+    @override_settings(PUBLIC_BASE_URL='')
+    def test_relative_notification_image_url_requires_api_base_url(self):
+        notification = Mock(image=Mock(url='/media/notifications/sale.jpg'))
+
+        self.assertEqual(notification_image_url(notification), '')
 
     @patch('apps.notifications.tasks.send_bulk_push')
     def test_creates_user_notification_rows(self, mock_push):

@@ -7,12 +7,14 @@ from apps.offers.models import Offer
 
 
 def notification_image_url(notification):
-    if not notification.image or not settings.PUBLIC_BASE_URL:
+    if not notification.image:
         return ''
 
     image_url = notification.image.url
     if image_url.startswith(('http://', 'https://')):
         return image_url
+    if not settings.PUBLIC_BASE_URL:
+        return ''
     return f"{settings.PUBLIC_BASE_URL}/{image_url.lstrip('/')}"
 
 

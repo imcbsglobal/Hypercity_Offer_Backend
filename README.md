@@ -31,12 +31,26 @@ backend/
 │   ├── activity_logs/      # Audit trail of create/update/delete/login
 │   ├── admin_dashboard/    # Aggregated dashboard metrics
 │   └── synctool/           # Read-only mirrors of the legacy ERP sync tables
-├── media/                  # Uploaded images (offers, banners, branches)
 ├── manage.py
 ├── .env                    # Environment configuration
+├── .env.example            # Environment variable template
 ├── requirements.txt
 └── README.md
 ```
+
+## Uploaded image storage
+
+Uploaded images use local Django storage by default. To store new uploads in a
+public Cloudflare R2 bucket, set `CLOUDFLARE_R2_ENABLED=true` and provide the
+`CLOUDFLARE_R2_*` values shown in `.env.example`. The bucket endpoint is used
+for uploads, while `CLOUDFLARE_R2_PUBLIC_URL` is used to generate image URLs.
+The R2 bucket must be configured for public reads for images to load in the
+frontend and mobile push notifications.
+
+When R2 is enabled, Django image fields and API endpoints remain unchanged;
+their URLs point to R2. Existing local files are not copied automatically:
+remove test records or upload any files still referenced by existing records
+before enabling R2. Keep the R2 flag disabled for local filesystem storage.
 
 ## Roles & Permissions
 

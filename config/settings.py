@@ -1,6 +1,9 @@
-from pathlib import Path
 from datetime import timedelta
+from pathlib import Path
+from urllib.parse import urlsplit
+
 from decouple import config
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -106,6 +109,82 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+CLOUDFLARE_R2_ENABLED = config('CLOUDFLARE_R2_ENABLED', default=False, cast=bool)
+CLOUDFLARE_R2_ACCOUNT_ID = config('CLOUDFLARE_R2_ACCOUNT_ID', default='')
+CLOUDFLARE_R2_BUCKET = config('CLOUDFLARE_R2_BUCKET', default='')
+CLOUDFLARE_R2_BUCKET_ENDPOINT = config(
+    'CLOUDFLARE_R2_BUCKET_ENDPOINT',
+    default=(
+        f'https://{CLOUDFLARE_R2_ACCOUNT_ID}.r2.cloudflarestorage.com'
+        if CLOUDFLARE_R2_ACCOUNT_ID else ''
+    ),
+)
+CLOUDFLARE_R2_ACCESS_KEY = config('CLOUDFLARE_R2_ACCESS_KEY', default='')
+CLOUDFLARE_R2_SECRET_KEY = config('CLOUDFLARE_R2_SECRET_KEY', default='')
+CLOUDFLARE_R2_PUBLIC_URL = config('CLOUDFLARE_R2_PUBLIC_URL', default='').rstrip('/')
+
+if CLOUDFLARE_R2_ENABLED:
+    _r2_required_settings = {
+        'CLOUDFLARE_R2_BUCKET': CLOUDFLARE_R2_BUCKET,
+        'CLOUDFLARE_R2_BUCKET_ENDPOINT': CLOUDFLARE_R2_BUCKET_ENDPOINT,
+        'CLOUDFLARE_R2_ACCESS_KEY': CLOUDFLARE_R2_ACCESS_KEY,
+        'CLOUDFLARE_R2_SECRET_KEY': CLOUDFLARE_R2_SECRET_KEY,
+        'CLOUDFLARE_R2_PUBLIC_URL': CLOUDFLARE_R2_PUBLIC_URL,
+    }
+    _r2_missing_settings = [
+        name for name, value in _r2_required_settings.items() if not value
+    ]
+    if _r2_missing_settings:
+        raise ImproperlyConfigured(
+            'Cloudflare R2 is enabled but these settings are missing: '
+            + ', '.join(_r2_missing_settings)
+        )
+
+    _r2_endpoint = urlsplit(CLOUDFLARE_R2_BUCKET_ENDPOINT)
+    _r2_public_url = urlsplit(CLOUDFLARE_R2_PUBLIC_URL)
+    if (
+        _r2_endpoint.scheme != 'https'
+        or not _r2_endpoint.netloc
+        or _r2_endpoint.path not in ('', '/')
+        or _r2_endpoint.query
+        or _r2_endpoint.fragment
+    ):
+        raise ImproperlyConfigured(
+            'CLOUDFLARE_R2_BUCKET_ENDPOINT must be an HTTPS endpoint URL.'
+        )
+    if (
+        _r2_public_url.scheme != 'https'
+        or not _r2_public_url.netloc
+        or _r2_public_url.path not in ('', '/')
+        or _r2_public_url.query
+        or _r2_public_url.fragment
+    ):
+        raise ImproperlyConfigured(
+            'CLOUDFLARE_R2_PUBLIC_URL must be an HTTPS public URL origin.'
+        )
+
+    STORAGES = {
+        'default': {
+            'BACKEND': 'storages.backends.s3.S3Storage',
+            'OPTIONS': {
+                'access_key': CLOUDFLARE_R2_ACCESS_KEY,
+                'secret_key': CLOUDFLARE_R2_SECRET_KEY,
+                'bucket_name': CLOUDFLARE_R2_BUCKET,
+                'endpoint_url': CLOUDFLARE_R2_BUCKET_ENDPOINT,
+                'region_name': 'auto',
+                'signature_version': 's3v4',
+                'addressing_style': 'path',
+                'custom_domain': _r2_public_url.netloc,
+                'url_protocol': 'https:',
+                'querystring_auth': False,
+                'file_overwrite': False,
+            },
+        },
+        'staticfiles': {
+            'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
+        },
+    }
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 AUTH_USER_MODEL = 'accounts.User'

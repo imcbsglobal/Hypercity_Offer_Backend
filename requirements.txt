@@ -1,6 +1,7 @@
 django>=5.0
 djangorestframework
 djangorestframework-simplejwt
+django-storages[s3]
 django-cors-headers
 django-filter
 drf-spectacular
