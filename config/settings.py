@@ -1,4 +1,4 @@
-from datetime import timedelta
+﻿from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -36,6 +36,7 @@ INSTALLED_APPS = [
       'apps.activity_logs',
       'apps.admin_dashboard',
       'apps.synctool',
+      'apps.invoices',
   ]
 
 MIDDLEWARE = [
