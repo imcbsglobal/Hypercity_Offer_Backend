@@ -76,8 +76,9 @@ class InvoiceUploadViewTests(APITestCase):
         self.assertEqual(Invoice.objects.count(), 1)
 
     @override_settings(MEDIA_ROOT='C:/Users/MUHAMM~1/AppData/Local/Temp/hoffer-test-media')
+    @patch('apps.invoices.views.AccMaster')
     @patch('apps.invoices.views.AccInvMast')
-    def test_public_upload_enriches_from_acc_invmast_by_slno(self, mock_acc):
+    def test_public_upload_enriches_when_phone_matches_accmaster(self, mock_acc, mock_master):
         mock_match = type('Match', (), {
             'invdate': timezone.now().date(),
             'customerid': '13744',
@@ -86,6 +87,7 @@ class InvoiceUploadViewTests(APITestCase):
             'synced_at': timezone.now(),
         })()
         mock_acc.objects.filter.return_value.order_by.return_value.first.return_value = mock_match
+        mock_master.objects.filter.return_value.exclude.return_value.exclude.return_value.filter.return_value.values_list.return_value = ['+91 73069 69819']
         upload = SimpleUploadedFile('technicalsupport.pdf', b'%PDF-1.4 test', content_type='application/pdf')
 
         response = APIClient().post(
@@ -99,4 +101,33 @@ class InvoiceUploadViewTests(APITestCase):
         self.assertEqual(response.data['customerid'], '13744')
         self.assertEqual(response.data['client_id'], 'hypercity-main')
         self.assertEqual(str(response.data['nettotal']), '1299.500')
-        mock_acc.objects.filter.assert_called_once_with(slno=4567)
+
+    @override_settings(MEDIA_ROOT='C:/Users/MUHAMM~1/AppData/Local/Temp/hoffer-test-media')
+    @patch('apps.invoices.views.AccMaster')
+    @patch('apps.invoices.views.AccInvMast')
+    def test_public_upload_nulls_sync_fields_when_phone_does_not_match(self, mock_acc, mock_master):
+        mock_match = type('Match', (), {
+            'invdate': timezone.now().date(),
+            'customerid': '13744',
+            'nettotal': '95.000',
+            'client_id': 'info@hypercityllp.in',
+            'synced_at': timezone.now(),
+        })()
+        mock_acc.objects.filter.return_value.order_by.return_value.first.return_value = mock_match
+        mock_master.objects.filter.return_value.exclude.return_value.exclude.return_value.filter.return_value.values_list.return_value = ['9999999999']
+        mock_master.objects.filter.return_value.exclude.return_value.exclude.return_value.values_list.return_value = ['9999999999']
+        upload = SimpleUploadedFile('technicalsupport.pdf', b'%PDF-1.4 test', content_type='application/pdf')
+
+        response = APIClient().post(
+            '/api/invoices/upload/',
+            {'file': upload, 'phone_number': '7306969819', 'slno': 4567},
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['slno'], 4567)
+        self.assertIsNone(response.data['invdate'])
+        self.assertIsNone(response.data['customerid'])
+        self.assertIsNone(response.data['nettotal'])
+        self.assertIsNone(response.data['client_id'])
+        self.assertIsNone(response.data['synced_at'])

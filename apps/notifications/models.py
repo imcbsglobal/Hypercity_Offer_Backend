@@ -1,4 +1,4 @@
-from django.db import models
+﻿from django.db import models
 from apps.branches.models import Branch
 from apps.offers.models import Offer
 from apps.accounts.models import User
@@ -19,6 +19,10 @@ class Notification(models.Model):
         null=True, blank=True, related_name='notifications'
     )
     target_branches = models.ManyToManyField(Branch, blank=True, related_name='notifications')
+    target_user = models.ForeignKey(
+        User, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='direct_notifications'
+    )
     is_active = models.BooleanField(default=True)
     sent_at = models.DateTimeField(auto_now_add=True)
     created_by = models.ForeignKey(

@@ -192,3 +192,49 @@ class OfferScheduleTests(TestCase):
         activate_scheduled_offers()
 
         mock_push.assert_not_called()
+
+from rest_framework import status as drf_status
+from rest_framework.test import APIClient
+
+
+class SendToUserAPITests(TestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user(phone='9000000099', name='Admin', role='SUPER_ADMIN')
+        self.staff.is_staff = True
+        self.staff.save(update_fields=['is_staff'])
+        self.target = User.objects.create_user(phone='9000000100', name='Target', fcm_token='token-target')
+        self.other = User.objects.create_user(phone='9000000101', name='Other', fcm_token='token-other')
+        self.client = APIClient()
+        self.client.force_authenticate(self.staff)
+
+    @patch('apps.notifications.tasks.send_bulk_push')
+    def test_send_to_specific_user_only(self, mock_push):
+        res = self.client.post('/api/notifications/send-to-user/', {
+            'user_id': self.target.id,
+            'title': 'Hi Target',
+            'body': 'Only you',
+            'type': 'COMMON',
+        }, format='json')
+
+        self.assertEqual(res.status_code, drf_status.HTTP_201_CREATED)
+        self.assertEqual(res.data['target_user'], self.target.id)
+        self.assertTrue(res.data['push_sent'])
+        tokens = list(mock_push.call_args[0][0])
+        self.assertEqual(tokens, ['token-target'])
+        self.assertTrue(UserNotification.objects.filter(user=self.target, notification_id=res.data['id']).exists())
+        self.assertFalse(UserNotification.objects.filter(user=self.other, notification_id=res.data['id']).exists())
+
+    @patch('apps.notifications.tasks.send_bulk_push')
+    def test_send_to_user_without_token_creates_record(self, mock_push):
+        no_token = User.objects.create_user(phone='9000000102', name='NoToken')
+        res = self.client.post('/api/notifications/send-to-user/', {
+            'user_id': no_token.id,
+            'title': 'Hi',
+            'body': 'Body',
+        }, format='json')
+
+        self.assertEqual(res.status_code, drf_status.HTTP_201_CREATED)
+        self.assertFalse(res.data['push_sent'])
+        self.assertEqual(res.data['push_reason'], 'no_fcm_token')
+        mock_push.assert_not_called()
+        self.assertTrue(UserNotification.objects.filter(user=no_token, notification_id=res.data['id']).exists())

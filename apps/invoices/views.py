@@ -9,23 +9,49 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.synctool.models import AccInvMast
+from apps.synctool.models import AccInvMast, AccMaster
 
 from .models import Invoice
-from .serializers import InvoiceSerializer, InvoiceUploadSerializer
+from .serializers import InvoiceSerializer, InvoiceUploadSerializer, normalize_phone
 
 
-def _acc_invmast_match(slno):
+def _last_ten_digits(value):
+    digits = ''.join(ch for ch in str(value or '') if ch.isdigit())
+    return digits[-10:] if len(digits) >= 10 else ''
+
+
+def _acc_invmast_match(slno, phone_number):
     if slno is None:
         return None
     try:
-        return (
+        candidate = (
             AccInvMast.objects.filter(slno=slno)
             .order_by('-synced_at', '-id')
             .first()
         )
     except DatabaseError:
         return None
+    if not candidate or not candidate.customerid:
+        return None
+
+    phone = _last_ten_digits(phone_number)
+    if not phone:
+        return None
+
+    try:
+        masters = AccMaster.objects.filter(code=candidate.customerid).exclude(phone2__isnull=True).exclude(phone2='')
+        if candidate.client_id:
+            same_client = list(masters.filter(client_id=candidate.client_id).values_list('phone2', flat=True))
+            phone_candidates = same_client or list(masters.values_list('phone2', flat=True))
+        else:
+            phone_candidates = list(masters.values_list('phone2', flat=True))
+    except DatabaseError:
+        return None
+
+    for phone2 in phone_candidates:
+        if _last_ten_digits(phone2) == phone:
+            return candidate
+    return None
 
 
 class InvoiceUploadView(APIView):
@@ -51,7 +77,7 @@ class InvoiceUploadView(APIView):
         if file_url.startswith('/'):
             file_url = request.build_absolute_uri(file_url)
 
-        match = _acc_invmast_match(slno)
+        match = _acc_invmast_match(slno, phone_number)
         invoice = Invoice.objects.create(
             id=uuid.uuid4(),
             title=title,

@@ -1,4 +1,4 @@
-from rest_framework import viewsets, permissions, status
+﻿from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.utils import timezone
@@ -6,7 +6,7 @@ from django.utils import timezone
 from .models import Notification, UserNotification
 from .serializers import (
     NotificationListSerializer, NotificationDetailSerializer,
-    UserNotificationSerializer, MarkReadSerializer
+    UserNotificationSerializer, MarkReadSerializer, SendToUserSerializer
 )
 from .tasks import send_notification_push
 from apps.accounts.permissions import IsSuperAdminOrMarketing
@@ -18,16 +18,30 @@ class NotificationViewSet(viewsets.ModelViewSet):
     def get_serializer_class(self):
         if self.action == 'list':
             return NotificationListSerializer
+        if self.action == 'send_to_user':
+            return SendToUserSerializer
         return NotificationDetailSerializer
 
     def get_permissions(self):
-        if self.action in ['create', 'update', 'partial_update', 'destroy']:
+        if self.action in ['create', 'update', 'partial_update', 'destroy', 'send_to_user']:
             return [permissions.IsAuthenticated(), IsSuperAdminOrMarketing()]
         return [permissions.IsAuthenticated()]
 
     def perform_create(self, serializer):
         notification = serializer.save(created_by=self.request.user)
         send_notification_push(notification.id)
+
+    @action(detail=False, methods=['post'], url_path='send-to-user')
+    def send_to_user(self, request):
+        serializer = SendToUserSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        notification = serializer.save(created_by=request.user)
+        push_result = send_notification_push(notification.id) or {
+            'push_sent': False, 'push_reason': 'unknown', 'recipient_count': 0, 'token_count': 0
+        }
+        data = NotificationDetailSerializer(notification).data
+        data.update(push_result)
+        return Response(data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=['get'])
     def my(self, request):

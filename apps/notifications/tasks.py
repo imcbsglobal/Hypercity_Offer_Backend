@@ -1,4 +1,4 @@
-from django.utils import timezone
+﻿from django.utils import timezone
 from django.conf import settings
 from .models import Notification, UserNotification
 from .fcm import send_bulk_push
@@ -22,18 +22,18 @@ def send_notification_push(notification_id):
     try:
         notif = Notification.objects.get(id=notification_id, is_active=True)
     except Notification.DoesNotExist:
-        return
+        return {'push_sent': False, 'push_reason': 'notification_not_found', 'recipient_count': 0}
 
-    users = User.objects.exclude(fcm_token='').exclude(fcm_token__isnull=True)
+    if notif.target_user_id:
+        users = User.objects.filter(id=notif.target_user_id, is_active=True)
+    else:
+        users = User.objects.filter(is_active=True).exclude(fcm_token='').exclude(fcm_token__isnull=True)
+        if notif.target_branches.exists():
+            users = users.filter(preferred_branches__in=notif.target_branches.all()).distinct()
 
-    if notif.target_branches.exists():
-        users = users.filter(preferred_branches__in=notif.target_branches.all()).distinct()
-
-    tokens = list(users.values_list('fcm_token', flat=True))
+    recipient_users = list(users)
+    tokens = [u.fcm_token for u in recipient_users if u.fcm_token]
     print(f"[Notifications] Notification #{notif.id}: {len(tokens)} eligible FCM token(s).")
-    if not tokens:
-        print('[Notifications] Push skipped because no eligible users have an FCM token.')
-        return
 
     data = {}
     if notif.type == 'OFFER' and notif.linked_offer_id:
@@ -42,11 +42,24 @@ def send_notification_push(notification_id):
     if image_url:
         data['image_url'] = image_url
 
-    send_bulk_push(tokens, notif.title, notif.body, data, image_url=image_url)
+    push_sent = False
+    push_reason = 'sent'
+    if tokens:
+        send_bulk_push(tokens, notif.title, notif.body, data, image_url=image_url)
+        push_sent = True
+    else:
+        push_reason = 'no_fcm_token' if recipient_users else 'no_recipients'
+        print('[Notifications] Push skipped because no eligible users have an FCM token.')
 
-    for user in users:
+    for user in recipient_users:
         UserNotification.objects.get_or_create(user=user, notification=notif)
 
+    return {
+        'push_sent': push_sent,
+        'push_reason': push_reason,
+        'recipient_count': len(recipient_users),
+        'token_count': len(tokens),
+    }
 
 def activate_scheduled_offers():
     now = timezone.now()
