@@ -104,3 +104,4 @@ Examples:
 - If `slno` is omitted, or no matching row is found in `acc_invmast_sync`, sync fields are returned as `null`.
 - When `slno` matches multiple sync rows, the latest `acc_invmast_sync` record (`synced_at`, then `id`) is used.
 - Uploaded records are available via `GET /api/synctool/my-invoices/` (JWT-authenticated, returns invoices for the logged-in user's phone number).
+- A successful upload also creates an in-app notification and sends an FCM push to the active app user whose phone matches `phone_number` (last 10 digits). Users without an FCM token still receive the in-app notification. The push data payload includes `type=invoice`, `screen=invoice_detail`, `invoice_id`, `invoice_url`, `slno`, `nettotal`, and `invdate`.

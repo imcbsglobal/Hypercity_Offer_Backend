@@ -2,7 +2,7 @@
 import uuid
 
 from django.core.files.storage import default_storage
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
 from django.utils.text import get_valid_filename
 from rest_framework import permissions, status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
@@ -94,4 +94,13 @@ class InvoiceUploadView(APIView):
             client_id=getattr(match, 'client_id', None),
             synced_at=getattr(match, 'synced_at', None),
         )
+
+        def _notify_invoice():
+            try:
+                from apps.notifications.tasks import notify_invoice_uploaded
+                notify_invoice_uploaded(invoice.id)
+            except Exception as exc:
+                print(f"[Invoices] Failed to notify invoice {invoice.id}: {exc}")
+
+        transaction.on_commit(_notify_invoice)
         return Response(InvoiceSerializer(invoice).data, status=status.HTTP_201_CREATED)

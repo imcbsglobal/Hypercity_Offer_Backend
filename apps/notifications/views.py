@@ -1,7 +1,10 @@
-﻿from rest_framework import viewsets, permissions, status
+﻿from datetime import timedelta
+
+from django.conf import settings
+from django.utils import timezone
+from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from django.utils import timezone
 
 from .models import Notification, UserNotification
 from .serializers import (
@@ -43,9 +46,21 @@ class NotificationViewSet(viewsets.ModelViewSet):
         data.update(push_result)
         return Response(data, status=status.HTTP_201_CREATED)
 
+    def _notification_cutoff(self):
+        days = getattr(settings, 'NOTIFICATION_RETENTION_DAYS', 14)
+        return timezone.now() - timedelta(days=days)
+
     @action(detail=False, methods=['get'])
     def my(self, request):
-        notifications = UserNotification.objects.filter(user=request.user)
+        cutoff = self._notification_cutoff()
+        UserNotification.objects.filter(
+            user=request.user, notification__sent_at__lt=cutoff,
+        ).delete()
+        notifications = (
+            UserNotification.objects
+            .filter(user=request.user, notification__sent_at__gte=cutoff)
+            .select_related('notification', 'notification__target_user')
+        )
         serializer = UserNotificationSerializer(notifications, many=True)
         return Response(serializer.data)
 
@@ -68,5 +83,8 @@ class NotificationViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def unread_count(self, request):
-        count = UserNotification.objects.filter(user=request.user, is_read=False).count()
+        cutoff = self._notification_cutoff()
+        count = UserNotification.objects.filter(
+            user=request.user, is_read=False, notification__sent_at__gte=cutoff,
+        ).count()
         return Response({'unread_count': count})

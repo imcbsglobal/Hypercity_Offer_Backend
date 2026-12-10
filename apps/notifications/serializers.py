@@ -9,7 +9,7 @@ class NotificationListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Notification
-        fields = ['id', 'title', 'body', 'image', 'type', 'linked_offer', 'target_user', 'target_user_name', 'target_user_phone', 'is_active', 'sent_at']
+        fields = ['id', 'title', 'body', 'image', 'type', 'linked_offer', 'linked_invoice', 'target_user', 'target_user_name', 'target_user_phone', 'is_active', 'sent_at']
 
 
 class NotificationDetailSerializer(serializers.ModelSerializer):

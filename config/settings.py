@@ -236,6 +236,7 @@ FIREBASE_CREDENTIALS_PATH = (
 )
 PUBLIC_BASE_URL = config('PUBLIC_BASE_URL', default='').rstrip('/')
 PUBLIC_FRONTEND_URL = config('PUBLIC_FRONTEND_URL', default='').rstrip('/')
+NOTIFICATION_RETENTION_DAYS = config('NOTIFICATION_RETENTION_DAYS', default=14, cast=int)
 
 # SMS (IMCBS / RITS v1.0)
 SMS_ENABLED = config('SMS_ENABLED', default=False, cast=bool)

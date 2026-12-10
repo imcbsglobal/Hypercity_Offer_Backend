@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import viewsets, permissions, filters
 from rest_framework.decorators import action
@@ -60,6 +61,15 @@ class OfferViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         instance = serializer.save(created_by=self.request.user)
         log_activity(self.request.user, 'CREATE', 'offer', instance.id, instance.title)
+
+        def _notify_offer():
+            try:
+                from apps.notifications.tasks import notify_new_offer
+                notify_new_offer(instance.id)
+            except Exception as exc:
+                print(f"[Offers] Failed to notify offer {instance.id}: {exc}")
+
+        transaction.on_commit(_notify_offer)
 
     def perform_update(self, serializer):
         instance = serializer.save()

@@ -1,4 +1,5 @@
-from datetime import timedelta
+from datetime import date, timedelta
+from decimal import Decimal
 from unittest.mock import Mock, patch
 
 from django.test import TestCase, override_settings
@@ -8,10 +9,12 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.branches.models import Branch
 from apps.notifications.models import Notification, UserNotification
+from apps.invoices.models import Invoice
 from apps.notifications.tasks import (
     activate_scheduled_offers,
     deactivate_expired_offers,
     notification_image_url,
+    notify_invoice_uploaded,
     send_notification_push,
 )
 from apps.offers.models import Offer
@@ -238,3 +241,119 @@ class SendToUserAPITests(TestCase):
         self.assertEqual(res.data['push_reason'], 'no_fcm_token')
         mock_push.assert_not_called()
         self.assertTrue(UserNotification.objects.filter(user=no_token, notification_id=res.data['id']).exists())
+
+
+class MyNotificationsRetentionTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(phone='9000000200', name='Feed User')
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def _notification(self, title, days_ago, is_read=False):
+        notification = Notification.objects.create(title=title, body='Body')
+        Notification.objects.filter(pk=notification.pk).update(
+            sent_at=timezone.now() - timedelta(days=days_ago),
+        )
+        notification.refresh_from_db()
+        UserNotification.objects.create(
+            user=self.user, notification=notification, is_read=is_read,
+        )
+        return notification
+
+    def test_my_returns_only_last_two_weeks_and_erases_older(self):
+        old = self._notification('Old', 15)
+        recent = self._notification('Recent', 13)
+
+        res = self.client.get('/api/notifications/my/')
+
+        self.assertEqual(res.status_code, drf_status.HTTP_200_OK)
+        self.assertEqual(
+            [row['notification_detail']['title'] for row in res.data], ['Recent']
+        )
+        self.assertFalse(
+            UserNotification.objects.filter(user=self.user, notification=old).exists()
+        )
+        self.assertTrue(
+            UserNotification.objects.filter(user=self.user, notification=recent).exists()
+        )
+
+    def test_unread_count_ignores_older_notifications(self):
+        self._notification('Old unread', 15, is_read=False)
+        self._notification('Recent unread', 13, is_read=False)
+        self._notification('Recent read', 12, is_read=True)
+
+        res = self.client.get('/api/notifications/unread_count/')
+
+        self.assertEqual(res.status_code, drf_status.HTTP_200_OK)
+        self.assertEqual(res.data['unread_count'], 1)
+
+
+class InvoiceNotificationTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            phone='7306969819', name='Invoice User', fcm_token='token-invoice',
+        )
+
+    def _invoice(self, phone_number='7306969819', **overrides):
+        data = {
+            'title': 'My Invoice',
+            'original_filename': 'invoice.pdf',
+            'file_url': 'https://cdn.example.com/invoice.pdf',
+            'file_key': 'pdf_invoices/7306969819/invoice.pdf',
+            'file_size': 100,
+            'uploaded_by': 'user_7306969819',
+            'phone_number': phone_number,
+        }
+        data.update(overrides)
+        return Invoice.objects.create(**data)
+
+    @patch('apps.notifications.tasks.send_bulk_push')
+    def test_creates_notification_with_invoice_details(self, mock_push):
+        invoice = self._invoice(
+            slno=4567,
+            invdate=date(2026, 5, 20),
+            nettotal=Decimal('1299.500'),
+        )
+
+        result = notify_invoice_uploaded(invoice.id)
+
+        self.assertTrue(result['push_sent'])
+        notification = Notification.objects.get(linked_invoice=invoice)
+        self.assertEqual(notification.target_user_id, self.user.id)
+        self.assertEqual(notification.type, Notification.Type.COMMON)
+        self.assertEqual(notification.body, 'Invoice #4567 · ₹1,299.50 · 20 May 2026')
+        self.assertTrue(
+            UserNotification.objects.filter(user=self.user, notification=notification).exists()
+        )
+
+        tokens, title, body, data = mock_push.call_args[0]
+        self.assertEqual(list(tokens), ['token-invoice'])
+        self.assertEqual(title, 'New invoice available')
+        self.assertEqual(body, notification.body)
+        self.assertEqual(data['type'], 'invoice')
+        self.assertEqual(data['screen'], 'invoice_detail')
+        self.assertEqual(data['invoice_id'], str(invoice.id))
+        self.assertEqual(data['slno'], '4567')
+        self.assertEqual(data['nettotal'], '1299.500')
+        self.assertEqual(data['invdate'], '2026-05-20')
+        self.assertEqual(data['invoice_url'], invoice.file_url)
+
+    @patch('apps.notifications.tasks.send_bulk_push')
+    def test_uses_fallback_body_without_invoice_details(self, mock_push):
+        invoice = self._invoice()
+
+        notify_invoice_uploaded(invoice.id)
+
+        notification = Notification.objects.get(linked_invoice=invoice)
+        self.assertEqual(notification.body, 'Your new invoice is ready to view.')
+        self.assertEqual(mock_push.call_args[0][3]['slno'], '')
+
+    @patch('apps.notifications.tasks.send_bulk_push')
+    def test_skips_user_that_does_not_exist(self, mock_push):
+        invoice = self._invoice(phone_number='7000000000')
+
+        result = notify_invoice_uploaded(invoice.id)
+
+        self.assertEqual(result['push_reason'], 'no_user')
+        self.assertEqual(Notification.objects.count(), 0)
+        mock_push.assert_not_called()

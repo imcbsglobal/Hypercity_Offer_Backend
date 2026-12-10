@@ -18,6 +18,10 @@ class Notification(models.Model):
         Offer, on_delete=models.SET_NULL,
         null=True, blank=True, related_name='notifications'
     )
+    linked_invoice = models.ForeignKey(
+        'invoices.Invoice', on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='notifications'
+    )
     target_branches = models.ManyToManyField(Branch, blank=True, related_name='notifications')
     target_user = models.ForeignKey(
         User, on_delete=models.SET_NULL,

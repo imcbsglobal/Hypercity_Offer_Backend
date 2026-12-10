@@ -8,6 +8,7 @@ from rest_framework.test import APIClient, APITestCase
 
 from apps.accounts.models import User
 from apps.invoices.models import Invoice
+from apps.notifications.models import Notification, UserNotification
 
 
 class MyInvoicesViewTests(APITestCase):
@@ -131,3 +132,96 @@ class InvoiceUploadViewTests(APITestCase):
         self.assertIsNone(response.data['nettotal'])
         self.assertIsNone(response.data['client_id'])
         self.assertIsNone(response.data['synced_at'])
+
+
+@override_settings(MEDIA_ROOT='C:/Users/MUHAMM~1/AppData/Local/Temp/hoffer-test-media')
+class InvoiceUploadNotificationTests(APITestCase):
+    def _upload(self, phone_number='7306969819', slno=None):
+        upload = SimpleUploadedFile('invoice.pdf', b'%PDF-1.4 test', content_type='application/pdf')
+        data = {'file': upload, 'title': 'My Invoice', 'phone_number': phone_number}
+        if slno is not None:
+            data['slno'] = slno
+        with self.captureOnCommitCallbacks(execute=True):
+            return APIClient().post('/api/invoices/upload/', data, format='multipart')
+
+    @patch('apps.notifications.tasks.send_bulk_push')
+    @patch('apps.invoices.views._acc_invmast_match', return_value=None)
+    def test_upload_notifies_matching_user(self, mock_match, mock_push):
+        user = User.objects.create_user(
+            phone='7306969819', name='Invoice User', fcm_token='token-invoice',
+        )
+
+        response = self._upload(slno=4567)
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        invoice = Invoice.objects.get(phone_number='7306969819')
+        notification = Notification.objects.get(linked_invoice=invoice)
+        self.assertEqual(notification.target_user_id, user.id)
+        self.assertEqual(notification.type, Notification.Type.COMMON)
+        self.assertIn('Invoice #4567', notification.body)
+        self.assertTrue(
+            UserNotification.objects.filter(user=user, notification=notification).exists()
+        )
+
+        mock_push.assert_called_once()
+        tokens, title, body, data = mock_push.call_args[0]
+        self.assertEqual(list(tokens), ['token-invoice'])
+        self.assertEqual(title, 'New invoice available')
+        self.assertEqual(body, notification.body)
+        self.assertEqual(data['type'], 'invoice')
+        self.assertEqual(data['screen'], 'invoice_detail')
+        self.assertEqual(data['invoice_id'], str(invoice.id))
+        self.assertEqual(data['slno'], '4567')
+        self.assertEqual(data['invoice_url'], invoice.file_url)
+
+    @patch('apps.notifications.tasks.send_bulk_push')
+    def test_upload_without_matching_user_creates_no_notification(self, mock_push):
+        response = self._upload(phone_number='7306969818')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Notification.objects.count(), 0)
+        mock_push.assert_not_called()
+
+    @patch('apps.notifications.tasks.send_bulk_push')
+    def test_upload_user_without_token_still_creates_in_app_notification(self, mock_push):
+        user = User.objects.create_user(phone='7306969819', name='No Token')
+
+        response = self._upload()
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        invoice = Invoice.objects.get(phone_number='7306969819')
+        notification = Notification.objects.get(linked_invoice=invoice)
+        self.assertTrue(
+            UserNotification.objects.filter(user=user, notification=notification).exists()
+        )
+        mock_push.assert_not_called()
+
+    @patch('apps.notifications.tasks.send_bulk_push')
+    def test_upload_matches_formatted_user_phone(self, mock_push):
+        user = User.objects.create_user(
+            phone='+91 81291 91379', name='Formatted Phone', fcm_token='token-formatted',
+        )
+
+        response = self._upload(phone_number='8129191379')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        invoice = Invoice.objects.get(phone_number='8129191379')
+        self.assertTrue(
+            Notification.objects.filter(linked_invoice=invoice, target_user=user).exists()
+        )
+        mock_push.assert_called_once()
+
+    def test_upload_succeeds_when_notification_fails(self):
+        upload = SimpleUploadedFile('invoice.pdf', b'%PDF-1.4 test', content_type='application/pdf')
+        User.objects.create_user(phone='7306969819', name='Invoice User', fcm_token='token-invoice')
+
+        with patch('apps.notifications.tasks.notify_invoice_uploaded', side_effect=RuntimeError('boom')):
+            with self.captureOnCommitCallbacks(execute=True):
+                response = APIClient().post(
+                    '/api/invoices/upload/',
+                    {'file': upload, 'phone_number': '7306969819'},
+                    format='multipart',
+                )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Invoice.objects.count(), 1)

@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.db import transaction
 from django.utils import timezone
 from .models import Offer, OfferBranch
 
@@ -39,6 +40,15 @@ class OfferAdmin(admin.ModelAdmin):
         if not change:
             obj.created_by = request.user
         super().save_model(request, obj, form, change)
+        if not change:
+            def _notify_offer():
+                try:
+                    from apps.notifications.tasks import notify_new_offer
+                    notify_new_offer(obj.id)
+                except Exception as exc:
+                    print(f"[Offers] Failed to notify offer {obj.id}: {exc}")
+
+            transaction.on_commit(_notify_offer)
 
 
 @admin.register(OfferBranch)
