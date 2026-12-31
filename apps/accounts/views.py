@@ -177,7 +177,7 @@ class SignupView(APIView):
         phone = _last_ten_digits(serializer.validated_data['phone'])
         first_name = serializer.validated_data['first_name']
         last_name = serializer.validated_data['last_name']
-        email = serializer.validated_data['email']
+        email = serializer.validated_data.get('email', '')
         name = f'{first_name} {last_name}'.strip()
 
         if not phone:

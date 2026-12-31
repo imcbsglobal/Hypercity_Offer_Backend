@@ -242,6 +242,20 @@ class SignupViewTests(TestCase):
         self.assertEqual(res.status_code, 201)
         self.assertFalse(OTP.objects.exists())
 
+    def test_signup_accepts_missing_email(self):
+        payload = self.payload()
+        payload.pop('email')
+        res = self.client.post(self.url, payload, format='json')
+        self.assertEqual(res.status_code, 201)
+        user = User.objects.get(phone=PHONE)
+        self.assertEqual(user.email, '')
+
+    def test_signup_accepts_blank_email(self):
+        res = self.client.post(self.url, self.payload(email=''), format='json')
+        self.assertEqual(res.status_code, 201)
+        user = User.objects.get(phone=PHONE)
+        self.assertEqual(user.email, '')
+
     def test_existing_user_rejected(self):
         User.objects.create_user(phone=PHONE, name='Existing')
         res = self.client.post(self.url, self.payload(), format='json')

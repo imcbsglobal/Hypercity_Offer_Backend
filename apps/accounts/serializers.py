@@ -21,7 +21,11 @@ class SignupSerializer(serializers.Serializer):
     phone = serializers.CharField(max_length=15)
     first_name = serializers.CharField(max_length=150)
     last_name = serializers.CharField(max_length=150)
-    email = serializers.EmailField(max_length=254)
+    email = serializers.EmailField(
+        max_length=254,
+        required=False,
+        allow_blank=True,
+    )
 
     def validate_phone(self, value):
         if len(value) < 10:

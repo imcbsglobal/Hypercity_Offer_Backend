@@ -38,7 +38,7 @@ https://hs.hypercityllp.in/api/auth/signup/
 | `phone` | string | Yes | At least 10 characters; only the last 10 digits are stored |
 | `first_name` | string | Yes | Max 150 characters; cannot be blank |
 | `last_name` | string | Yes | Max 150 characters; cannot be blank |
-| `email` | string | Yes | Valid email address; max 254 characters |
+| `email` | string | No | Valid email address or blank; max 254 characters |
 
 ## Success Response — `201 Created`
 

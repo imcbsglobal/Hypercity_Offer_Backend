@@ -144,6 +144,8 @@ POST /api/auth/signup/
 }
 ```
 
+The `email` field is optional. It may be omitted or sent as an empty string.
+
 **Response 201:**
 ```json
 {
