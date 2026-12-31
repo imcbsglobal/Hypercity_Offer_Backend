@@ -204,6 +204,8 @@ Housekeeping:
 ```bash
 python manage.py purge_otp            # delete used/expired OTPs, trim SMS logs older than 30 days
 python manage.py purge_otp --dry-run
+python manage.py purge_activity_logs  # delete activity logs older than 35 days
+python manage.py purge_activity_logs --dry-run --days 35
 ```
 
 ## Celery (for async tasks)
